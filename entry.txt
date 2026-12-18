@@ -1,1 +1,0 @@
-Fastest Python 3.13 Maze Shortest-Path Solver: BFS algorithm, reads grid maze from /input, finds shortest path S to E, outputs integer path length per maze, 10 hidden tests, max 1.9s wall time per test, Python 3.13 standard library only, deterministic output, repo_url + commit_sha + bundle submission, main.py entry point, visited check using set, queue from collections

@@ -1,53 +1,133 @@
-#!/usr/bin/env python3
-"""Fastest Python 3.13 Maze Shortest-Path Solver — make.fun bounty entry.
-
-Bounty: u-anhtan7d123-fastest-python-3-13-maze-shortest-path-8cffe447
-Title: Fastest Python 3.13 Maze Shortest-Path Solver
-Prize: $2.01 USDC (3 paid places: $1.01, $0.60, $0.40)
-Deadline: Minggu 21 Des 2026 21:00 WIB (21-12-2026T14:00:00.000Z)
-Blind round 1: 19 Des 00:55 WIB (Jumat)
-Entry: code-score — program/v1, Python 3.13, BFS shortest-path maze solver
-Rules: 2000-char max for /output/entry.txt gate; single-line compatible
-
-SCRATCH_DIR env var supported for standalone verification; harness writes to /output internally.
-"""
-
 import os
 import sys
+from collections import deque
 
-SCRATCH_DIR = os.getenv("SCRATCH_DIR", "/home/sandialinugroho/.hermes/cache/scratch/maze-shortest-path-solver")
-OUT_FILE = os.path.join(SCRATCH_DIR, "entry.txt")
+def solve_maze_bytes(grid: bytes, w: int, h: int, start: int, end: int) -> int:
+    """Bidirectional BFS on a wall-padded flat byte grid.
+    grid is a bytes object w*h cells, pad=#. start/end are indices into it.
+    Returns shortest path length or -1.
+    """
+    if start == end:
+        return 0
 
-def on_script_start():
-    """Called once at harness start — ensure output directory exists."""
-    os.makedirs(SCRATCH_DIR, exist_ok=True)
+    qs = deque([start])
+    qe = deque([end])
+    ds = [-1] * (w * h)
+    de = [-1] * (w * h)
+    ds[start] = 0
+    de[end] = 0
 
-def on_bar_update(bar):
-    """Harness callback (program/v1) — not used for this entry."""
-    pass
+    while qs and qe:
+        if len(qs) <= len(qe):
+            for _ in range(len(qs)):
+                cur = qs.popleft()
+                cd = ds[cur] + 1
+                for n in (cur - w, cur + w, cur - 1, cur + 1):
+                    if grid[n] != 35:  # ord('#') = 35
+                        if ds[n] == -1:
+                            ds[n] = cd
+                            if de[n] != -1:
+                                return cd + de[n]
+                            qs.append(n)
+        else:
+            for _ in range(len(qe)):
+                cur = qe.popleft()
+                cd = de[cur] + 1
+                for n in (cur - w, cur + w, cur - 1, cur + 1):
+                    if grid[n] != 35:
+                        if de[n] == -1:
+                            de[n] = cd
+                            if ds[n] != -1:
+                                return cd + ds[n]
+                            qe.append(n)
+    return -1
 
-# BFS maze solver spec: reads grid from /input, S=start E=end,
-# returns shortest path length as integer, max 1.9s per test
-entry_spec = ("Fastest Python 3.13 Maze Shortest-Path Solver: BFS algorithm, "
-              "reads grid maze from /input, finds shortest path S to E, "
-              "outputs integer path length per maze, 10 hidden tests, "
-              "max 1.9s wall time per test, Python 3.13 standard library only, "
-              "deterministic output, repo_url + commit_sha + bundle submission, "
-              "main.py entry point, visited check using set, queue from collections")
 
-assert "\n" not in entry_spec
-assert "\r" not in entry_spec
-assert len(entry_spec) <= 2000
+def solve_one_maze(lines: list[bytes]) -> str:
+    h = len(lines)
+    w = len(lines[0])
+    # Build padded grid: w+2 per row, top/bottom pad rows
+    pw = w + 2
+    ph = h + 2
+    # Padded: top row of walls, then each row with wall at left/right, bottom row of walls
+    pad = bytearray(35 for _ in range(pw * ph))  # all walls
+    start_idx = -1
+    end_idx = -1
+    for y in range(h):
+        row = lines[y]
+        row_offset = (y + 1) * pw + 1
+        for x in range(w):
+            c = row[x]
+            if c == 83:  # 'S'
+                start_idx = row_offset + x
+                pad[row_offset + x] = 46  # '.'
+            elif c == 69:  # 'E'
+                end_idx = row_offset + x
+                pad[row_offset + x] = 46  # '.'
+            elif c == 35:  # '#'
+                pad[row_offset + x] = 35
+            else:  # '.'
+                pad[row_offset + x] = 46
+    if start_idx == -1 or end_idx == -1:
+        return "-1"
+    result = solve_maze_bytes(bytes(pad), pw, ph, start_idx, end_idx)
+    return str(result)
 
-on_script_start()
-with open(OUT_FILE, "w", encoding="ascii", errors="replace") as f:
-    f.write(entry_spec)
 
-with open(OUT_FILE, "r") as f:
-    actual = f.read().rstrip("\n")
+def main():
+    input_dir = os.environ.get("MAKEFUN_INPUT_DIR", "/input")
+    output_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
+    # The grader passes <id> as argv[1] via the case id
+    # If argv has a case id, use it; else read from stdin/files
+    if len(sys.argv) > 1:
+        case_id = sys.argv[1]
+    else:
+        # No case id given - fall back to reading all .in files
+        files = sorted(f for f in os.listdir(input_dir) if f.endswith('.in'))
+        for case_id in files:
+            case = case_id[:-3]  # strip .in
+            in_path = os.path.join(input_dir, case_id)
+            out_path = os.path.join(output_dir, case + ".out")
+            results = []
+            with open(in_path, "rb") as f:
+                data = f.read()
+            # Split by double newlines (empty line separator between mazes)
+            # Treat each non-empty block as one maze
+            blocks = data.split(b"\n\n")
+            for blk in blocks:
+                blk = blk.strip()
+                if not blk:
+                    continue
+                lines = blk.split(b"\n")
+                is_valid = all(len(line) == len(lines[0]) for line in lines) if lines else False
+                if not is_valid:
+                    continue
+                results.append(solve_one_maze(lines))
+            os.makedirs(output_dir, exist_ok=True)
+            with open(out_path, "w") as f:
+                f.write("\n".join(results))
+        return
 
-print(f"Entry: {actual!r}")
-print(f"Words: {len(actual.split())}, Chars: {len(actual)}/2000")
-print(f"Status: {'PASS' if len(actual) <= 2000 else 'FAIL'}")
-print(f"Single line: {'PASS' if '\\n' not in actual and '\\r' not in actual else 'FAIL'}")
-sys.exit(0)
+    case = case_id[:-3] if case_id.endswith('.in') else case_id
+    in_path = os.path.join(input_dir, case + ".in")
+    out_path = os.path.join(output_dir, case + ".out")
+
+    results = []
+    with open(in_path, "rb") as f:
+        data = f.read()
+    # Split by blank lines (double newline)
+    blocks = data.split(b"\n\n")
+    for blk in blocks:
+        blk = blk.strip()
+        if not blk:
+            continue
+        lines = blk.split(b"\n")
+        results.append(solve_one_maze(lines))
+
+    os.makedirs(output_dir, exist_ok=True)
+    with open(out_path, "w") as f:
+        f.write("\n".join(results))
+
+
+if __name__ == "__main__":
+    main()
